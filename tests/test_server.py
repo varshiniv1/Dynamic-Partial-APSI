@@ -1,23 +1,42 @@
+import pytest
 from src.aa import AuthorizationAuthority
 from src.client import Client
 from src.server import Server
 
-aa = AuthorizationAuthority()
-token = aa.issue_token("c1", "read", epoch=1, ttl=60)
 
-client = Client([1,2,3,4])
-#hash server-side dataset using same salt
-server_dataset = client.hash_set({2,3,4,5})
-server = Server(aa.verify_key, server_dataset)
+def test_subset_authorization():
+    aa = AuthorizationAuthority()
+    client = Client({"a", "b", "c"}, "c1")
+    server = Server(aa.verify_key, {"b", "c"})
 
-req = client.prepare_initial_request(token)
-initial_intersection = server.initial_intersection(req["hashed_set"], req["salt"])
+    subset = {"b"}
+    commit = client.subset_commitment(subset)
+    token = aa.issue_token("c1", "read", client.epoch, commit)
 
-assert len(initial_intersection) == 3   # 2,3,4
+    init = client.prepare_initial_request(token, subset)
+    inter = server.initial_intersection(aa, init)
 
-Δ_add, Δ_remove = client.update_dataset([2,3,4,5])
-delta_req = client.prepare_delta_request(token, Δ_add, Δ_remove)
-intersection = server.delta_update(delta_req["Δ_add"], delta_req["Δ_remove"], delta_req["version"])
+    assert len(inter) == 1
 
-assert len(intersection) == 4
-print("Server test passed")
+
+def test_version_mismatch():
+    aa = AuthorizationAuthority()
+    client = Client({"a", "b"}, "c1")
+    server = Server(aa.verify_key, {"b"})
+
+    subset = {"a", "b"}
+    commit = client.subset_commitment(subset)
+    token = aa.issue_token("c1", "read", client.epoch, commit)
+
+    init = client.prepare_initial_request(token, subset)
+    server.initial_intersection(aa, init)
+
+    with pytest.raises(ValueError):
+        server.delta_update(aa, {
+            "token": token,
+            "client_id": "c1",
+            "epoch": client.epoch,
+            "version": 99,
+            "Δ_add": set(),
+            "Δ_remove": set()
+        })

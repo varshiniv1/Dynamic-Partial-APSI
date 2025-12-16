@@ -2,22 +2,30 @@ from src.aa import AuthorizationAuthority
 from src.client import Client
 from src.server import Server
 
-aa = AuthorizationAuthority()
-token = aa.issue_token("client", "read", epoch=1, ttl=300)
 
-client = Client([1,2,3,4])
+def test_dynamic_partial_apsi_end_to_end():
+    aa = AuthorizationAuthority()
 
-# Hash server dataset using same salt
-server_dataset = client.hash_set({3,4,5,6})
-server = Server(aa.verify_key, server_dataset)
+    client_data = {"a", "b", "c"}
+    server_data = {"b", "c", "d"}
 
-# Initial intersection
-init = client.prepare_initial_request(token)
-res1 = server.initial_intersection(init["hashed_set"], init["salt"])
-print("Initial:", len(res1))
+    client = Client(client_data, "c1")
+    server = Server(aa.verify_key, server_data)
 
-# Delta update
-Δa, Δr = client.update_dataset([3,4,6])
-delta = client.prepare_delta_request(token, Δa, Δr)
-res2 = server.delta_update(delta["Δ_add"], delta["Δ_remove"], delta["version"])
-print("After Δ:", len(res2))
+    subset = {"b", "c"}
+    commit = client.subset_commitment(subset)
+    token = aa.issue_token("c1", "read", client.epoch, commit)
+
+    init = client.prepare_initial_request(token, subset)
+    inter = server.initial_intersection(aa, init)
+    assert len(inter) == 2
+
+    add, rem = client.update_dataset({"b", "c", "d"})
+    subset = {"b", "c", "d"}
+    commit = client.subset_commitment(subset)
+    token = aa.issue_token("c1", "read", client.epoch, commit)
+
+    req = client.prepare_delta_request(token, add, rem)
+    inter2 = server.delta_update(aa, req)
+
+    assert len(inter2) == 3

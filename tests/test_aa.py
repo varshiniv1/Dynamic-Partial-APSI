@@ -1,7 +1,11 @@
+import time
 from src.aa import AuthorizationAuthority
 
-aa = AuthorizationAuthority()
-token = aa.issue_token("client123", "read", epoch=1, ttl=60)
 
-assert aa.verify(token) == True
-print("AA test passed")
+def test_token_expiry():
+    aa = AuthorizationAuthority()
+    token = aa.issue_token("c1", "read", 1, "abc", ttl=1)
+
+    assert aa.verify(token) is True
+    time.sleep(2)
+    assert aa.verify(token) is False
